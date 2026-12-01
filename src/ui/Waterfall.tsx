@@ -1,12 +1,9 @@
 // The waterfall canvas: sizing, pointer and wheel input, the label column's splitter, and the hover tooltip.
 import { useEffect, useRef } from 'preact/hooks';
 import { effectText, endText, fieldText, fmt, objectName, outcomeText, segmentAt, shortName } from '../model/present';
-import { Controller, CURSOR_GROUPS, RULER, useController } from './controller';
+import { Controller, CURSOR_GROUPS, MIN_PLOT, RULER, useController } from './controller';
 import { drawWaterfall } from './render';
 import { onThemeChange, readTheme, stageColor, type Theme } from './theme';
-
-/** The narrowest the timeline gets beside the label column. */
-const MIN_PLOT = 160;
 
 export function Waterfall({ c }: { c: Controller }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -31,11 +28,12 @@ export function Waterfall({ c }: { c: Controller }) {
 
     const resize = () => {
       dpr = window.devicePixelRatio || 1;
-      const b = wrap.current!.getBoundingClientRect();
-      c.setSize(b.width, b.height);
+      // A hidden frame, as on a slide not yet shown, has a window of no size, though the page's padding still gives the
+      // canvas a few pixels: the view waits for the size it shows at.
+      const b = innerWidth && innerHeight ? wrap.current!.getBoundingClientRect() : { width: 0, height: 0 };
+      if (!c.setSize(b.width, b.height)) return;
       el.width = Math.round(c.width * dpr);
       el.height = Math.round(c.height * dpr);
-      c.gutterW = Math.min(c.gutterW, Math.max(0, c.width - MIN_PLOT));
       c.resized();
       draw();
     };

@@ -10,6 +10,8 @@ const CHUNK = 256;
 const MAX_CHUNKS = 64;
 
 export const RULER = 28;
+/** The narrowest the timeline gets beside the label column. */
+export const MIN_PLOT = 160;
 
 /** A link from one object to another at a cycle: from what blocks an instruction to the instruction, say. */
 export interface Link {
@@ -140,14 +142,20 @@ export class Controller {
     this.focusType = source.info.focus;
   }
 
-  setSize(width: number, height: number): void {
-    this.width = Math.max(1, width);
-    this.height = Math.max(1, height);
+  /** Takes the canvas's size, unless it has none, as in a hidden frame: then the view stays as it was, and a view still
+   *  to be set waits for a size, so that it is laid out for the size it shows at. Returns whether it took the size. */
+  setSize(width: number, height: number): boolean {
+    if (!(width > 0 && height > 0)) return false;
+    this.width = width;
+    this.height = height;
     this.markSized();
+    return true;
   }
 
-  /** After a change in size: frames a link's cycles and rows again while they hold, then keeps the view in the trace. */
+  /** After a change in size: keeps room for the timeline beside the label column, frames a link's cycles and rows again
+   *  while they hold, then keeps the view in the trace. */
   resized(): void {
+    this.gutterW = Math.min(this.gutterW, Math.max(0, this.width - MIN_PLOT));
     const f = this.frame;
     if (f?.cycles) this.frameCycles(...f.cycles);
     if (f?.rows) {

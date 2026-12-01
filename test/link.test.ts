@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Controller } from '../src/ui/controller';
+import { Controller } from '../src/ui/controller';
+import { MemorySource } from '../src/model/memory';
 import { formatLink, parseLink, type ViewLink } from '../src/ui/link';
 import { FETCH, INSTRUCTION, open, staircase } from './build';
 
@@ -148,6 +149,33 @@ describe('Setting a view from a link', () => {
     c.setSize(1200, 800);
     c.resized();
     expect([c.x0, c.cellW, c.rowH]).toEqual([x0, cellW, rowH]);
+  });
+
+  it('waits to be given a size, as in a hidden frame, and is then the same as one that had it from the start', async () => {
+    const link: ViewLink = { cycles: [100, 140], rows: 30, top: { type: 'instruction', id: 60 } };
+    const shown = await stairs(1600, 800);
+    await shown.applyView(link);
+    const hidden = new Controller(new MemorySource(staircase(300)));
+    expect(hidden.setSize(0, 0)).toBe(false);
+    let done = false;
+    const applied = hidden.applyView(link).then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(done).toBe(false);
+    expect(hidden.setSize(1600, 800)).toBe(true);
+    hidden.resized();
+    await applied;
+    const view = (c: Controller) => [c.gutterW, c.cellW, c.rowH, c.x0, c.y0];
+    expect(view(hidden)).toEqual(view(shown));
+  });
+
+  it('stays as it is while hidden, and when shown again', async () => {
+    const c = await stairs(1600, 800);
+    await c.applyView({ cycles: [100, 140], rows: 30 });
+    const view = [c.gutterW, c.cellW, c.rowH, c.x0, c.y0];
+    expect(c.setSize(0, 0)).toBe(false);
+    expect(c.setSize(1600, 800)).toBe(true);
+    c.resized();
+    expect([c.gutterW, c.cellW, c.rowH, c.x0, c.y0]).toEqual(view);
   });
 
   it('drops a view set while a later one was being set', async () => {
