@@ -37,12 +37,12 @@ describe('A link', () => {
 
   it('keeps objects and paths readable', () => {
     const link: ViewLink = {
-      file: 'example/vec-strlen.waterfall.gz',
+      file: 'example/rocket-saturn-vec-strlen.waterfall.gz',
       top: { type: 'instruction', id: 41 },
       sel: { object: { type: 'instruction', id: 42 }, cycle: 102 },
       cursors: [{ edge: 108, name: 'squash', group: 1 }, { edge: 114, name: '', group: 0 }],
     };
-    expect(formatLink(link)).toBe('file=example/vec-strlen.waterfall.gz&top=instruction#41&sel=instruction#42@102&cur=108:squash:1,114');
+    expect(formatLink(link)).toBe('file=example/rocket-saturn-vec-strlen.waterfall.gz&top=instruction#41&sel=instruction#42@102&cur=108:squash:1,114');
   });
 
   it('reads # written as %23, an object without its type, and either half of a selection', () => {

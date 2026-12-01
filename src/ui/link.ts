@@ -1,4 +1,4 @@
-// A view as the page's URL hash holds it, such as #file=example/vec-strlen.waterfall.gz&cycles=100-140&top=instruction#41.
+// A view as the page's URL hash holds it, such as #file=example/rocket-saturn-vec-strlen.waterfall.gz&cycles=100-140&top=instruction#41.
 // Everything is in the trace's terms, by name and cycle, never pixels, so a link frames the same part of the trace in a
 // browser window and in a small frame on a slide.
 import { LINK_KINDS, type LinkKind } from '../model/source';

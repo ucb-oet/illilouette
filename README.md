@@ -30,7 +30,7 @@ npm test           # runs the tests, and the smoke tests over Chipyard's waterfa
 npm run build      # type-checks, then writes the static page to dist/
 ```
 
-Open the page and drop a waterfall file on it, or choose one. A gzipped file, such as `vec-strlen.waterfall.gz`, opens as it is, at about a quarter of the size. Drop or open another at any time to replace it; one that cannot be read leaves the current file open, and the status bar says why.
+Open the page and drop a waterfall file on it, or choose one. A gzipped file, such as `rocket-saturn-vec-strlen.waterfall.gz`, opens as it is, at about a quarter of the size. Drop or open another at any time to replace it; one that cannot be read leaves the current file open, and the status bar says why.
 
 ## Using it
 
@@ -71,12 +71,12 @@ The box counts the matches as you type. Enter goes to the first match after the 
 The address keeps the view as you go: the file, the cycles and rows in view, the selection, cursors, and the view panel's settings. To share a view, or to prepare one for a talk, frame it and copy the address. Opening the address, or changing its hash, sets that view without a reload. The view is in the hash, after the `#`, so it never reaches a server.
 
 ```
-https://ucb-oet.github.io/illilouette/#file=example/vec-strlen.waterfall.gz&cycles=600-640&top=instruction#41&sel=instruction#42@629
+https://ucb-oet.github.io/illilouette/#file=example/rocket-saturn-vec-strlen.waterfall.gz&cycles=600-640&top=instruction#41&sel=instruction#42@629
 ```
 
 | Part | Example | Sets |
 |---|---|---|
-| `file` | `example/vec-strlen.waterfall.gz` | The file's URL, relative to the page or absolute. A file on another site must allow it, by CORS, as GitHub Pages does |
+| `file` | `example/rocket-saturn-vec-strlen.waterfall.gz` | The file's URL, relative to the page or absolute. A file on another site must allow it, by CORS, as GitHub Pages does |
 | `cycles` | `600-640` | The cycles in view, at least |
 | `top` | `instruction#41` | The object in the top row |
 | `rows` | `30` | How many rows are in view, at least |
@@ -104,7 +104,7 @@ In a frame, PageUp and PageDown, the keys a presentation clicker sends, go to th
 
 - `proto/waterfall.proto`: the file format.
 - `.github/workflows/pages.yml`: on every push to `main`, runs the tests other than the smoke tests, which need Chipyard's files, builds the page, and publishes it to GitHub Pages.
-- `public/example/`: the example the landing page opens, served with the page. Regenerate it from Chipyard's output when the format changes, as `src/example.ts` shows; `test/example.test.ts` checks that it opens and carries the link roles.
+- `public/example/`: the examples, gzipped and served with the page: `rocket-saturn-vec-strlen`, which the landing page opens, `vroom-uop-gemv-16`, and `npu-model-matmul`. The others open by link, as `#file=example/vroom-uop-gemv-16.waterfall.gz`. Regenerate them from Chipyard's output when the format changes, as `src/example.ts` shows; `test/example.test.ts` checks that each opens, and that the landing page's carries the link roles.
 - `src/file/`: protobuf decoding of the file.
 - `src/model/`: the source interface the drawing code reads rows through, the in-memory source, and text derived for display.
 - `src/ui/`: the page and its controller; `link.ts` reads and writes the view in the address.
