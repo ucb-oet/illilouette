@@ -132,9 +132,15 @@ export function loadThemeChoice(): ThemeChoice {
   return 'system';
 }
 
-export function applyThemeChoice(choice: ThemeChoice): void {
+/** Shows a palette without keeping the choice, as for a link's theme: the next visit opens with the one kept. */
+export function showTheme(choice: ThemeChoice): void {
   if (choice === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = choice;
+}
+
+/** Shows a palette and keeps the choice. */
+export function applyThemeChoice(choice: ThemeChoice): void {
+  showTheme(choice);
   try {
     if (choice === 'system') localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, choice);

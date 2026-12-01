@@ -36,7 +36,7 @@ export function Waterfall({ c }: { c: Controller }) {
       el.width = Math.round(c.width * dpr);
       el.height = Math.round(c.height * dpr);
       c.gutterW = Math.min(c.gutterW, Math.max(0, c.width - MIN_PLOT));
-      c.clamp();
+      c.resized();
       draw();
     };
     const observer = new ResizeObserver(resize);
