@@ -117,7 +117,7 @@ kbd {
   font: 13px var(--font-data); white-space: nowrap;
 }
 .suggestions li small { color: var(--subtext0); font: 11px var(--font-ui); }
-.suggestions li:hover, .suggestions li[aria-selected="true"] { background: var(--surface0); }
+.suggestions li:hover, .suggestions li[aria-selected="true"], .suggestions li:focus-visible { background: var(--surface0); outline: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 999px;

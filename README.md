@@ -4,7 +4,7 @@ A pipeline waterfall viewer for [EventTrace](https://github.com/ucb-bar/chipyard
 
 The viewer draws a **waterfall file**, `proto/waterfall.proto`, which a post-processor writes from a trace, its manifest, and the design's view configuration. Everything the viewer draws is already derived in that file: stages, held cycles, how each object ended, the objects its events name, and labels such as disassembly. The viewer applies none of the trace's rules.
 
-It is hosted at https://ucb-oet.github.io/illilouette/, built from `main` on every push. A file you open there is read in your browser and never leaves it: the page has no server and sends nothing. Without a trace at hand, open the example, `vec-strlen` traced on Rocket with Saturn's vector unit.
+It is hosted at https://ucb-oet.github.io/illilouette/, built from `main` on every push. A file you open there is read in your browser and never leaves it: the page has no server and sends nothing. Without a trace at hand, open one of the examples: `vec-strlen` on Rocket with Saturn's vector unit, `gemv-16` on Vroom, or `matmul64x32x96` on the NPU model.
 
 ## Making a waterfall file
 
@@ -104,7 +104,7 @@ In a frame, PageUp and PageDown, the keys a presentation clicker sends, go to th
 
 - `proto/waterfall.proto`: the file format.
 - `.github/workflows/pages.yml`: on every push to `main`, runs the tests other than the smoke tests, which need Chipyard's files, builds the page, and publishes it to GitHub Pages.
-- `public/example/`: the examples, gzipped and served with the page: `rocket-saturn-vec-strlen`, which the landing page opens, `vroom-uop-gemv-16`, and `npu-model-matmul`. The others open by link, as `#file=example/vroom-uop-gemv-16.waterfall.gz`. Regenerate them from Chipyard's output when the format changes, as `src/example.ts` shows; `test/example.test.ts` checks that each opens, and that the landing page's carries the link roles.
+- `public/example/`: the examples, gzipped and served with the page: `rocket-saturn-vec-strlen`, `vroom-uop-gemv-16`, and `npu-model-matmul64x32x96`. The landing page offers each, as `src/example.ts` lists them, and a link opens one, as `#file=example/vroom-uop-gemv-16.waterfall.gz`. Regenerate them from Chipyard's output when the format changes, as `src/example.ts` shows; `test/example.test.ts` checks that each opens and is listed, and that the first carries the link roles.
 - `src/file/`: protobuf decoding of the file.
 - `src/model/`: the source interface the drawing code reads rows through, the in-memory source, and text derived for display.
 - `src/ui/`: the page and its controller; `link.ts` reads and writes the view in the address.

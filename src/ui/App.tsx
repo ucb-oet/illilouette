@@ -1,6 +1,6 @@
 // The page: a landing that opens a waterfall file, then the viewer with its keys. The view is kept in the URL's hash.
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { EXAMPLE } from '../example';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { EXAMPLES, type Example } from '../example';
 import { readWaterfall, WaterfallError } from '../file/waterfall';
 import { MemorySource } from '../model/memory';
 import { fmt, objectName, segmentAt } from '../model/present';
@@ -168,6 +168,10 @@ function Landing({
   const [over, setOver] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'file' | 'example' | 'link' | null>(null);
+  /** Whether the list of examples is open, under its button. */
+  const [menu, setMenu] = useState(false);
+  const menuAnchor = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [arrived, setArrived] = useState<number | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const open = async (file: File | string, kind: 'file' | 'example' | 'link') => {
@@ -185,8 +189,37 @@ function Landing({
   useEffect(() => {
     if (fetchFirst) void open(fetchFirst, 'link');
   }, []);
+  // The list takes the focus as it opens, so the arrow keys go through it; a click outside closes it. Before the next
+  // paint, rather than after, so that a key or click straight after opening finds it ready.
+  useLayoutEffect(() => {
+    if (!menu) return;
+    menuAnchor.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const onDown = (ev: PointerEvent) => {
+      if (!menuAnchor.current?.contains(ev.target as Node)) setMenu(false);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  }, [menu]);
+  const pick = (x: Example) => {
+    setMenu(false);
+    void open(x.file, 'example');
+  };
+  const onMenuKey = (ev: KeyboardEvent, x: Example) => {
+    const items = [...(menuAnchor.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const at = items.indexOf(ev.currentTarget as HTMLElement);
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      items[(at + (ev.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+    } else if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      pick(x);
+    } else if (ev.key === 'Escape' || ev.key === 'Tab') {
+      setMenu(false);
+      menuButton.current?.focus();
+    }
+  };
   const progress = arrived === null ? 'Downloading…' : arrived < 1 ? `Downloading… ${Math.floor(arrived * 100)}%` : 'Opening…';
-  const exampleLabel = busy === 'example' ? progress : 'Open the example';
+  const exampleLabel = busy === 'example' ? progress : 'Open an example';
   const file = held?.link.file;
   const note =
     busy === 'link'
@@ -226,9 +259,29 @@ function Landing({
           <button type="button" class="plain" onClick={() => picker.current?.click()}>
             {busy === 'file' ? 'Opening…' : 'Choose a file'}
           </button>
-          <button type="button" class="plain" disabled={busy !== null} onClick={() => void open(EXAMPLE, 'example')}>
-            {exampleLabel}
-          </button>
+          <div class="view-anchor" ref={menuAnchor}>
+            <button
+              type="button"
+              class="plain"
+              ref={menuButton}
+              disabled={busy !== null}
+              aria-haspopup="menu"
+              aria-expanded={menu}
+              onClick={() => setMenu(!menu)}
+            >
+              {exampleLabel}
+            </button>
+            {menu && (
+              <ul class="suggestions" role="menu" aria-label="Examples">
+                {EXAMPLES.map((x) => (
+                  <li key={x.file} role="menuitem" tabIndex={-1} onClick={() => pick(x)} onKeyDown={(ev) => onMenuKey(ev, x)}>
+                    <span>{x.design}</span>
+                    <small>{x.workload}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <input
             ref={picker}
             type="file"
