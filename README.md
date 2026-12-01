@@ -30,7 +30,7 @@ npm test           # runs the tests, and the smoke tests over Chipyard's waterfa
 npm run build      # type-checks, then writes the static page to dist/
 ```
 
-Open the page and drop a waterfall file on it, or choose one. A gzipped file, such as `vec-strlen.waterfall.gz`, opens as it is, at about a quarter of the size. Drop or open another at any time to replace it; one that cannot be read leaves the current file open, and the status bar says why.
+Open the page and drop a waterfall file on it, or choose one. A gzipped file, such as `rocket-saturn-vec-strlen.waterfall.gz`, opens as it is, at about a quarter of the size. Drop or open another at any time to replace it; one that cannot be read leaves the current file open, and the status bar says why.
 
 ## Using it
 
@@ -66,14 +66,48 @@ Values match whole: numbers by value, so `0x80000050` matches `0x0080000050`; ca
 
 The box counts the matches as you type. Enter goes to the first match after the selection, selecting the object and the cycle, and hands the keys back; `n` and `N` then go on through the matches, down and up the rows, as vim's `n` goes through a buffer. Matching rows are marked at the left of the label column and on the timeline bar. Hidden objects are left out, and the count says how many. Emptying the box ends the search.
 
+## Links
+
+The address keeps the view as you go: the file, the cycles and rows in view, the selection, cursors, and the view panel's settings. To share a view, or to prepare one for a talk, frame it and copy the address. Opening the address, or changing its hash, sets that view without a reload. The view is in the hash, after the `#`, so it never reaches a server.
+
+```
+https://ucb-oet.github.io/illilouette/#file=example/rocket-saturn-vec-strlen.waterfall.gz&cycles=600-640&top=instruction#41&sel=instruction#42@629
+```
+
+| Part | Example | Sets |
+|---|---|---|
+| `file` | `example/rocket-saturn-vec-strlen.waterfall.gz` | The file's URL, relative to the page or absolute. A file on another site must allow it, by CORS, as GitHub Pages does |
+| `cycles` | `600-640` | The cycles in view, at least |
+| `top` | `instruction#41` | The object in the top row |
+| `rows` | `30` | How many rows are in view, at least |
+| `sel` | `instruction#42@629`, `@629` | The selected object and cycle, or either |
+| `cur` | `608:squash:1,614` | Cursors, each `edge[:name[:group]]`, a group from 0 to 5 |
+| `focus` | `instruction` | The type in focus |
+| `hide` | `fetch,vuop` | The types hidden |
+| `links` | `aborted,blocked` | The kinds of link shown; empty for none |
+| `allLinks`, `hideAborted` | `1` | Links for everything on screen; aborted objects hidden |
+| `theme` | `dark`, `light` | The palette, for that page only: the one chosen with the button stays for the next visit. The address never writes it |
+
+A part left out is as the file opens, so the address holds only what differs. Objects are named as the jump box takes them, by type and ID. A link promises to match only the file it was made from: a regenerated trace may number its objects differently. A part the file does not have, such as an object or a type, is left out, and the status bar says so.
+
+A link frames a part of the trace, not a picture of it, so it opens on the same cycles and rows at any size of window; but a cycle is a cell of whole pixels from 8 pixels wide up, so a little more may show. How the trace is drawn, lettered cells or one run per stage, follows the size of the cells, so a smaller window can draw the same cycles with less detail. For a view to look on a slide as it did when you framed it, frame it in a window the size of the slide's frame. Its cycles and rows hold as the size changes, as when the detail panel opens on its selection, until the first key, click, or wheel.
+
+A file opened from your computer has no URL, so the address names it as `file=local:<name>`. Opening such a link asks for the file and sets the view on it once opened; replace `local:<name>` with the file's URL to make the link open it by itself.
+
+### On a slide
+
+The page can be framed, as in an `<iframe>` on a slide, and driven by changing the frame's address per step. Changing it with `iframe.contentWindow.location.replace(url)` rather than `src` keeps the steps out of the browser's history.
+
+In a frame, PageUp and PageDown, the keys a presentation clicker sends, go to the page around it rather than to the viewer, even while the frame has the keys, as the message `{ type: 'illilouette:key', key: 'PageDown' }`. The page around it can advance its slides on it, after checking that `event.source` is the frame's window, since any page can frame the viewer. Arrow keys keep their meaning in the viewer. Outside a frame, nothing changes.
+
 ## Layout
 
 - `proto/waterfall.proto`: the file format.
 - `.github/workflows/pages.yml`: on every push to `main`, runs the tests other than the smoke tests, which need Chipyard's files, builds the page, and publishes it to GitHub Pages.
-- `public/example/`: the example the landing page opens, served with the page. Regenerate it from Chipyard's output when the format changes, as `src/example.ts` shows; `test/example.test.ts` checks that it opens and carries the link roles.
+- `public/example/`: the examples, gzipped and served with the page: `rocket-saturn-vec-strlen`, which the landing page opens, `vroom-uop-gemv-16`, and `npu-model-matmul`. The others open by link, as `#file=example/vroom-uop-gemv-16.waterfall.gz`. Regenerate them from Chipyard's output when the format changes, as `src/example.ts` shows; `test/example.test.ts` checks that each opens, and that the landing page's carries the link roles.
 - `src/file/`: protobuf decoding of the file.
 - `src/model/`: the source interface the drawing code reads rows through, the in-memory source, and text derived for display.
-- `src/ui/`: the page and its controller.
+- `src/ui/`: the page and its controller; `link.ts` reads and writes the view in the address.
 - `test/`: tests on small waterfall files built in code (`test/build.ts`), which pin exact values, and smoke tests (`test/files.test.ts`) over every waterfall file under `test/fixtures`, a link to a Chipyard checkout's output that is not kept in the repo:
 
   ```sh
@@ -86,6 +120,6 @@ The box counts the matches as you type. Enter goes to the first match after the 
 
 - A local server, and a chunked file layout, for files too large to load in the browser.
 - Jump queries in the trigger syntax of `+eventtrace_start`, such as `event:instruction.decode,pc=0x80000148`.
-- `[` / `]` to the previous or next event of a kind; history of past selections; view state in the URL.
+- `[` / `]` to the previous or next event of a kind; history of past selections.
 - Collapsing rows under their parent.
 - Comparing two traces.

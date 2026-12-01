@@ -1,4 +1,4 @@
-// The page: a landing that opens a waterfall file, then the viewer with its keys.
+// The page: a landing that opens a waterfall file, then the viewer with its keys. The view is kept in the URL's hash.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { EXAMPLE } from '../example';
 import { readWaterfall, WaterfallError } from '../file/waterfall';
@@ -9,13 +9,43 @@ import { DetailPanel } from './DetailPanel';
 import { Header } from './Header';
 import { readKey } from './keys';
 import { Help } from './Help';
+import { formatLink, hasView, isLocal, LOCAL, parseLink, type ViewLink } from './link';
 import { DETAIL_NAMES, detailOf } from './render';
-import { applyThemeChoice, loadThemeChoice } from './theme';
+import { loadThemeChoice, showTheme } from './theme';
 import { ThemeButton } from './ThemeButton';
 import { TimelineBar } from './TimelineBar';
 import { Waterfall } from './Waterfall';
 
-applyThemeChoice(loadThemeChoice());
+/** A link as read from the hash, with what of it could not be read. */
+interface Parsed {
+  link: ViewLink;
+  problems: string[];
+}
+
+const initial = parseLink(location.hash);
+// A link's theme shows without being kept, so that following one leaves the palette chosen for the next visit.
+showTheme(initial.link.theme ?? loadThemeChoice());
+
+// In a frame, as on a slide, the keys a presentation clicker sends go to the page around it, to change slides; the
+// viewer has no use for them. Taken before anything else has the keys, so that they pass even while a file loads or
+// the jump box has the focus.
+if (window.parent !== window) {
+  window.addEventListener(
+    'keydown',
+    (ev) => {
+      if ((ev.key !== 'PageUp' && ev.key !== 'PageDown') || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      ev.preventDefault();
+      // Before the viewer's own listeners, which this one, added first, keeps them from: a slide's key does not count
+      // as moving the view.
+      ev.stopImmediatePropagation();
+      if (!ev.repeat) window.parent.postMessage({ type: 'illilouette:key', key: ev.key }, '*');
+    },
+    { capture: true },
+  );
+}
+
+/** A file as a link names it: its URL, or LOCAL and its name for one from disk. */
+const fileName = (file: string) => (isLocal(file) ? file.slice(LOCAL.length) : file);
 
 /** Reads a waterfall file, gzipped or not. */
 async function read(file: File): Promise<MemorySource> {
@@ -26,16 +56,90 @@ async function read(file: File): Promise<MemorySource> {
   }
 }
 
-export function App() {
-  const [source, setSource] = useState<MemorySource | null>(null);
-  const open = async (file: File) => setSource(await read(file));
-  return source ? <Viewer key={source.info.title + source.info.rowCount} source={source} onOpen={open} /> : <Landing onOpen={open} />;
+/** The file open, and how a link names it. */
+interface Opened {
+  source: MemorySource;
+  file: string;
 }
 
-/** Fetches the example; `arrived` gets a fraction, or null when the server does not say how large it is. */
-async function fetchExample(arrived: (fraction: number | null) => void): Promise<File> {
-  const response = await fetch(EXAMPLE);
-  if (!response.ok || !response.body) throw new Error(`The example could not be fetched: ${response.status} ${response.statusText}.`);
+/** A link to set on the file open; n tells one from the next, as the same link can be set again. */
+export interface ToApply extends Parsed {
+  n: number;
+}
+
+let applied = 0;
+
+export function App() {
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [toApply, setToApply] = useState<ToApply | null>(null);
+  // A link's view, held for the next file opened while none is open: its file is from disk, could not be fetched,
+  // or is not named.
+  const [held, setHeld] = useState<Parsed | null>(location.hash.length > 1 ? initial : null);
+  // Read when a file has been read, which may be after the hash changed, as while the link's file downloads.
+  const heldNow = useRef(held);
+  heldNow.current = held;
+
+  const open = async (file: File, origin: string) => {
+    const source = await read(file);
+    const held = heldNow.current;
+    const wanted = held?.link.file;
+    const problems = [...(held?.problems ?? [])];
+    if (held && hasView(held.link) && wanted !== undefined && wanted !== origin) {
+      problems.push(`The link's view was for ${fileName(wanted)}; it is set on ${file.name}.`);
+    }
+    setOpened({ source, file: origin });
+    setToApply(held ? { ...held, problems, n: ++applied } : null);
+    setHeld(null);
+  };
+
+  // A changed hash, as from the page around a frame changing its address, moves the view without a reload.
+  useEffect(() => {
+    const onHash = () => {
+      const parsed = parseLink(location.hash);
+      showTheme(parsed.link.theme ?? loadThemeChoice());
+      const file = parsed.link.file;
+      // Another file to fetch: the page opens it as it opens any link. The file the page is downloading, before any
+      // is open, is not another.
+      if (file !== undefined && !isLocal(file) && file !== (opened?.file ?? initial.link.file)) {
+        location.reload();
+        return;
+      }
+      if (!opened) {
+        setHeld(parsed);
+        return;
+      }
+      const problems = [...parsed.problems];
+      if (file !== undefined && file !== opened.file) problems.push(`The link's view was for ${fileName(file)}; it is set on ${fileName(opened.file)}.`);
+      setToApply({ ...parsed, problems, n: ++applied });
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [opened]);
+
+  const linked = initial.link.file;
+  return opened ? (
+    <Viewer
+      key={opened.source.info.title + opened.source.info.rowCount}
+      source={opened.source}
+      file={opened.file}
+      toApply={toApply}
+      onOpen={(f) => open(f, LOCAL + f.name)}
+    />
+  ) : (
+    <Landing onOpen={open} fetchFirst={linked !== undefined && !isLocal(linked) ? linked : undefined} held={held} />
+  );
+}
+
+/** Fetches a trace; `arrived` gets a fraction, or null when the server does not say how large it is. */
+async function fetchTrace(url: string, arrived: (fraction: number | null) => void): Promise<File> {
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch (e) {
+    // The browser gives no reason, by design; most often the server does not allow other sites to read the file.
+    throw new Error(`${url} could not be fetched (${(e as Error).message}). A file on another site must allow it, by CORS.`);
+  }
+  if (!response.ok || !response.body) throw new Error(`${url} could not be fetched: ${response.status} ${response.statusText}.`);
   const size = Number(response.headers.get('content-length')) || 0;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -47,35 +151,55 @@ async function fetchExample(arrived: (fraction: number | null) => void): Promise
     received += value.length;
     arrived(size ? Math.min(received / size, 1) : null);
   }
-  return new File(chunks as BlobPart[], EXAMPLE.split('/').pop()!);
+  return new File(chunks as BlobPart[], new URL(url, location.href).pathname.split('/').pop() || url);
 }
 
-/** Opening the first file, or the example. Errors show here; the viewer's show in its status bar. */
-function Landing({ onOpen }: { onOpen: (f: File) => Promise<void> }) {
+/** Opening the first file, or the example, or the file a link names. Errors show here; the viewer's show in its
+ *  status bar. */
+function Landing({
+  onOpen,
+  fetchFirst,
+  held,
+}: {
+  onOpen: (f: File, origin: string) => Promise<void>;
+  fetchFirst?: string;
+  held: Parsed | null;
+}) {
   const [over, setOver] = useState(false);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState<'file' | 'example' | null>(null);
+  const [busy, setBusy] = useState<'file' | 'example' | 'link' | null>(null);
   const [arrived, setArrived] = useState<number | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const open = async (file: File | (() => Promise<File>)) => {
-    setBusy(file instanceof File ? 'file' : 'example');
+  const open = async (file: File | string, kind: 'file' | 'example' | 'link') => {
+    setBusy(kind);
     setArrived(null);
     setError('');
     try {
-      await onOpen(file instanceof File ? file : await file());
+      if (file instanceof File) await onOpen(file, LOCAL + file.name);
+      else await onOpen(await fetchTrace(file, setArrived), file);
     } catch (e) {
       setError((e as Error).message);
       setBusy(null);
     }
   };
-  const exampleLabel =
-    busy !== 'example'
-      ? 'Open the example'
-      : arrived === null
-        ? 'Downloading…'
-        : arrived < 1
-          ? `Downloading… ${Math.floor(arrived * 100)}%`
-          : 'Opening…';
+  useEffect(() => {
+    if (fetchFirst) void open(fetchFirst, 'link');
+  }, []);
+  const progress = arrived === null ? 'Downloading…' : arrived < 1 ? `Downloading… ${Math.floor(arrived * 100)}%` : 'Opening…';
+  const exampleLabel = busy === 'example' ? progress : 'Open the example';
+  const file = held?.link.file;
+  const note =
+    busy === 'link'
+      ? `${fileName(fetchFirst!)}: ${progress}`
+      : !held || !hasView(held.link)
+        ? ''
+        : file !== undefined && isLocal(file)
+          ? `This link's view is for ${fileName(file)}, a local file: open it to apply the view.`
+          : file === undefined
+            ? "This link has a view but names no file: open one to apply the view."
+            : error
+              ? 'The view applies to the next file opened.'
+              : '';
   return (
     <main class="landing">
       <ThemeButton />
@@ -90,7 +214,7 @@ function Landing({ onOpen }: { onOpen: (f: File) => Promise<void> }) {
           e.preventDefault();
           setOver(false);
           const f = e.dataTransfer?.files[0];
-          if (f) void open(f);
+          if (f) void open(f, 'file');
         }}
       >
         <h1>
@@ -102,7 +226,7 @@ function Landing({ onOpen }: { onOpen: (f: File) => Promise<void> }) {
           <button type="button" class="plain" onClick={() => picker.current?.click()}>
             {busy === 'file' ? 'Opening…' : 'Choose a file'}
           </button>
-          <button type="button" class="plain" disabled={busy !== null} onClick={() => void open(() => fetchExample(setArrived))}>
+          <button type="button" class="plain" disabled={busy !== null} onClick={() => void open(EXAMPLE, 'example')}>
             {exampleLabel}
           </button>
           <input
@@ -115,22 +239,75 @@ function Landing({ onOpen }: { onOpen: (f: File) => Promise<void> }) {
               const f = input.files?.[0];
               // Cleared, so that choosing the same file again, after fixing it, opens it again.
               input.value = '';
-              if (f) void open(f);
+              if (f) void open(f, 'file');
             }}
           />
         </div>
         {error && <p class="error">{error}</p>}
+        {note && <p>{note}</p>}
       </div>
     </main>
   );
 }
 
-function Viewer({ source, onOpen }: { source: MemorySource; onOpen: (f: File) => Promise<void> }) {
+function Viewer({
+  source,
+  file,
+  toApply,
+  onOpen,
+}: {
+  source: MemorySource;
+  file: string;
+  toApply: ToApply | null;
+  onOpen: (f: File) => Promise<void>;
+}) {
   const c = useMemo(() => new Controller(source), [source]);
   const [dropping, setDropping] = useState(false);
+  /** Views being set, during which the hash is left alone. */
+  const applying = useRef(0);
+  /** The hash the view was last written as, or read from; the hash is written only when the view moves from it. */
+  const written = useRef<string | null>(null);
+
+  // Sets a link's view, or the view the file opens with. Once set from a link to this file, the link stays in the
+  // address as it was written, until the view moves.
+  useEffect(() => {
+    applying.current++;
+    void (async () => {
+      try {
+        const problems = await c.applyView(toApply?.link ?? {});
+        if (problems === null) return;
+        written.current = toApply?.link.file === file ? formatLink({ file, ...(await c.viewOf()) }) : null;
+        const all = [...(toApply?.problems ?? []), ...problems];
+        if (all.length) c.say(all.join(' '));
+      } finally {
+        applying.current--;
+      }
+    })();
+  }, [c, toApply]);
+
+  // Writes the view to the hash as it moves, at most four times a second: Safari refuses more than 100 writes in 10 s.
+  // replaceState, so that the history holds no step per pan, and no hashchange comes back.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const write = async () => {
+      timer = undefined;
+      // While a link's frame holds, the address stays the link it was set from.
+      if (applying.current || (c.framed && written.current !== null)) return;
+      const hash = formatLink({ file, ...(await c.viewOf()) });
+      if (applying.current || hash === written.current) return;
+      written.current = hash;
+      history.replaceState(history.state, '', `${location.pathname}${location.search}#${hash}`);
+    };
+    const stop = c.subscribe(() => {
+      timer ??= setTimeout(() => void write(), 250);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [c, file]);
 
   useEffect(() => {
-    void c.home();
     const onKey = (ev: KeyboardEvent) => {
       const target = ev.target as HTMLElement | null;
       // Keys go to boxes text is typed in; a checkbox in the view panel lets them through.
@@ -285,8 +462,9 @@ function Viewer({ source, onOpen }: { source: MemorySource; onOpen: (f: File) =>
       }
       ev.preventDefault();
     };
-    // A notice stays until the next key, click, or wheel, which clears it before acting.
+    // A notice stays until the next key, click, or wheel, which clears it before acting, and lets go of a link's frame.
     const clearNotice = () => {
+      c.releaseFrame();
       if (c.notice) c.say('');
     };
     const listening = new AbortController();

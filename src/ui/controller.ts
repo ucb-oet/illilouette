@@ -2,8 +2,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { fmt, objectName, segmentAt } from '../model/present';
 import { parseQuery, type Match, type TypeWords } from '../model/search';
-import { linkKind, type LinkKind, type RowFilter, type RowView, type Source } from '../model/source';
+import { LINK_KINDS, linkKind, type LinkKind, type RowFilter, type RowView, type Source } from '../model/source';
 import { CHAR_EM, depth, labelColumns, labelFontSize } from './labels';
+import type { ObjectRef, ViewLink } from './link';
 
 const CHUNK = 256;
 const MAX_CHUNKS = 64;
@@ -18,6 +19,8 @@ export interface Link {
   kind: LinkKind;
 }
 export const ZOOM_STEP = 1.25;
+/** The kinds of link shown when a file opens; parents are left out, as the rows' order and indent show them. */
+const DEFAULT_LINKS: readonly LinkKind[] = ['aborted', 'blocked'];
 /** From this width up, cells are drawn one by one, so they snap to whole pixels for crisp edges. */
 export const WHOLE_CELLS = 8;
 /** Room the view keeps past either end of the trace, in pixels: 3 cycles at the size a file opens with. */
@@ -91,7 +94,7 @@ export class Controller {
   /** Links for the selected row, of every kind. */
   related: Link[] = [];
   /** The kinds of link shown. */
-  linkKinds = new Set<LinkKind>(['aborted', 'blocked']);
+  linkKinds = new Set<LinkKind>(DEFAULT_LINKS);
   /** Whether links show for everything on screen, not only the selected row. */
   allLinks = false;
   /** Cursors on clock edges, in order. */
@@ -116,6 +119,12 @@ export class Controller {
   private toggles = 0;
   private moves = 0;
   private searches = 0;
+  private applies = 0;
+  /** The time and row sizes the file opens with, which a link leaves out. */
+  private opening: { x0: number; cellW: number; rowH: number } | null = null;
+  /** A link's cycles and rows, and the place of its top row, framed again when the size changes, as when the detail
+   *  panel opens on the link's selection, until the view is moved by hand. */
+  private frame: { cycles?: [number, number]; rows?: number; top: number } | null = null;
 
   private markSized!: () => void;
   /** Resolves once the canvas has its size, which the view a file opens with depends on. */
@@ -135,6 +144,33 @@ export class Controller {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this.markSized();
+  }
+
+  /** After a change in size: frames a link's cycles and rows again while they hold, then keeps the view in the trace. */
+  resized(): void {
+    const f = this.frame;
+    if (f?.cycles) this.frameCycles(...f.cycles);
+    if (f?.rows) {
+      this.rowH = this.rowLevel = this.rowsFit(f.rows);
+      this.y0 = f.top * this.rowH;
+    }
+    this.clamp();
+  }
+
+  /** Whether a link's frame holds: the view is as the link set it. */
+  get framed(): boolean {
+    return this.frame !== null;
+  }
+
+  /** Lets go of a link's frame, on the first key, click, or wheel: from then on the view stays as it is when the size
+   *  changes. */
+  releaseFrame(): void {
+    this.frame = null;
+  }
+
+  /** The row height at which at least `rows` rows show. */
+  private rowsFit(rows: number): number {
+    return Math.max(1, Math.min(40, Math.floor(this.plotH / rows)));
   }
 
   get plotW(): number {
@@ -763,16 +799,148 @@ export class Controller {
   /** The view a file opens with: cells and rows big enough for letters, rows toward 40 in view, and the label column
    *  wide enough for every label, up to 40% of the width. */
   async home(): Promise<void> {
+    await this.applyView({});
+  }
+
+  /** Sets the view a link describes, and what it leaves out as the file opens. Returns what of it this file does not
+   *  have, such as an object, or null if another view was set before this one was. */
+  async applyView(link: ViewLink): Promise<string[] | null> {
+    const apply = ++this.applies;
     await this.sized;
-    const top = this.rowAtPlace(0);
-    const [first] = this.shownCount ? await this.source.rows(top, top + 1) : [];
-    this.cellW = 22;
-    this.rowH = Math.max(16, Math.min(22, Math.floor(this.plotH / 40)));
-    const { fullW } = labelColumns(this.source.info, this.hiddenTypes, labelFontSize(this.rowH) * CHAR_EM);
+    const info = this.source.info;
+    const problems: string[] = [];
+    const typeNamed = (name: string) => {
+      const t = info.types.findIndex((x) => x.name === name);
+      if (t < 0) problems.push(`No object type is named ${name}; the types are ${info.types.map((x) => x.name).join(', ')}.`);
+      return t;
+    };
+    const find = async (r: ObjectRef) => {
+      const type = r.type === undefined ? undefined : typeNamed(r.type);
+      if (type === -1) return null;
+      const i = await this.source.find(r.id, type);
+      if (i === null) problems.push(`No ${r.type === undefined ? `object #${r.id}` : objectName(r.type, r.id)} is in this file.`);
+      return i;
+    };
+    const hidden = new Set<number>();
+    for (const name of link.hide ?? []) {
+      const t = typeNamed(name);
+      if (t >= 0) hidden.add(t);
+    }
+    const focus = link.focus === undefined ? info.focus : typeNamed(link.focus);
+    const top = link.top ? await find(link.top) : null;
+    const sel = link.sel?.object ? await find(link.sel.object) : null;
+    if (apply !== this.applies) return null;
+
+    this.select(null);
+    await this.refilter(() => {
+      this.hiddenTypes = hidden;
+      this.hideAborted = link.hideAborted ?? false;
+    });
+    if (apply !== this.applies) return null;
+    this.focusType = focus < 0 ? info.focus : focus;
+    if (this.hiddenTypes.has(this.focusType)) this.focusType = this.nextShownType(this.focusType, 1) ?? this.focusType;
+    this.linkKinds = new Set(link.links ?? DEFAULT_LINKS);
+    this.allLinks = link.allLinks ?? false;
+    const { firstCycle, lastCycle } = info;
+    const cursors = new Map<number, Cursor>();
+    for (const k of link.cursors ?? []) {
+      const edge = Math.min(Math.max(k.edge, firstCycle), lastCycle + 1);
+      if (!cursors.has(edge)) cursors.set(edge, { ...k, edge });
+    }
+    this.cursors = [...cursors.values()].sort((a, b) => a.edge - b.edge);
+    this.naming = null;
+
+    // Sizes after the cursors, whose strip takes from the rows' height. The label column is as the file opens, as
+    // hiding a type or zooming leaves it, so that a link frames in the window it was written in what it was written
+    // from.
+    const rowH = Math.max(16, Math.min(22, Math.floor(this.plotH / 40)));
+    this.rowH = this.rowLevel = link.rows ? this.rowsFit(link.rows) : rowH;
+    const { fullW } = labelColumns(info, new Set(), labelFontSize(rowH) * CHAR_EM);
     this.gutterW = Math.round(Math.min(fullW, this.width * 0.4));
-    this.x0 = (first?.start ?? this.source.info.firstCycle) - EDGE / this.cellW;
-    this.y0 = 0;
+    const first = this.shownCount ? await this.rowAsync(this.rowAtPlace(0)) : undefined;
+    if (apply !== this.applies) return null;
+    this.opening = { x0: (first?.start ?? firstCycle) - EDGE / 22, cellW: 22, rowH };
+    if (link.cycles) this.frameCycles(...link.cycles);
+    else {
+      this.cellW = this.cellLevel = this.opening.cellW;
+      this.x0 = this.opening.x0;
+    }
+    const topPlace = top === null ? 0 : this.placeAtOrAfter(top);
+    this.y0 = topPlace * this.rowH;
+
+    const cycle = link.sel?.cycle;
+    this.column = cycle === undefined ? null : Math.min(Math.max(cycle, firstCycle), lastCycle);
+    if (sel !== null) {
+      if (this.placeOf(sel) >= 0) this.select(sel);
+      else {
+        const r = await this.rowAsync(sel);
+        problems.push(`${objectName(info.types[r.type].name, r.id)} is hidden in this view, so it is not selected.`);
+      }
+    }
+    // A selection alone is brought into view as f does, at its cycle if it has one.
+    if (!link.top && !link.cycles) {
+      if (this.selected !== null) {
+        const r = await this.rowAsync(this.selected);
+        if (apply !== this.applies) return null;
+        this.lookAt(this.placeOf(r.index), this.column ?? r.events[0]?.cycle ?? r.start);
+      } else if (this.column !== null) this.x0 = this.column - this.visibleCycles / 3;
+    }
+    this.frame = link.cycles || link.rows ? { cycles: link.cycles, rows: link.rows, top: topPlace } : null;
     this.settle();
+    return [...new Set(problems)];
+  }
+
+  /** Zooms time so that at least the cycles first through last show, centered on them. Above WHOLE_CELLS, cells are
+   *  whole pixels, so the width rounds down and a little more shows. */
+  private frameCycles(first: number, last: number): void {
+    const { firstCycle, lastCycle } = this.source.info;
+    let fit = (this.plotW - 2 * EDGE) / (lastCycle + 1 - firstCycle);
+    if (fit >= WHOLE_CELLS) fit = Math.ceil(fit);
+    let w = this.plotW / (last + 1 - first);
+    if (w >= WHOLE_CELLS) w = Math.floor(w);
+    this.cellW = this.cellLevel = Math.min(64, Math.max(0.05, fit, w));
+    this.x0 = (first + last + 1) / 2 - this.visibleCycles / 2;
+  }
+
+  /** The cycles a link names for the view with its left edge at x0 and cells w wide: as many whole cycles as fit,
+   *  about its middle, and within the trace, past whose ends the view can reach. Framed again in the same window, they
+   *  come back at the same width, or, when only a few cycles fit, within a cycle of it. */
+  private cyclesFramed(x0: number, w: number): [number, number] {
+    const { firstCycle, lastCycle } = this.source.info;
+    const visible = this.plotW / w;
+    const n = Math.min(Math.max(1, Math.floor(visible + 1e-6)), lastCycle + 1 - firstCycle);
+    const first = Math.min(Math.max(Math.round(x0 + visible / 2 - n / 2), firstCycle), lastCycle + 1 - n);
+    return [first, first + n - 1];
+  }
+
+  /** The view as a link, leaving out what is as the file opens: what applyView reads back to this view. */
+  async viewOf(): Promise<ViewLink> {
+    const info = this.source.info;
+    const ref = async (i: number): Promise<ObjectRef> => {
+      const r = await this.rowAsync(i);
+      return { type: info.types[r.type].name, id: r.id };
+    };
+    const link: ViewLink = {};
+    const cycles = this.cyclesFramed(this.x0, this.cellW);
+    const opening = this.opening && this.cyclesFramed(this.opening.x0, this.opening.cellW);
+    if (!opening || cycles[0] !== opening[0] || cycles[1] !== opening[1]) link.cycles = cycles;
+    const top = Math.min(Math.round(this.y0 / this.rowH), this.shownCount - 1);
+    if (top > 0) link.top = await ref(this.rowAtPlace(top));
+    if (this.rowH !== this.opening?.rowH) link.rows = Math.max(1, Math.floor(this.plotH / this.rowH));
+    if (this.selected !== null || this.column !== null) {
+      link.sel = {};
+      if (this.selected !== null) link.sel.object = await ref(this.selected);
+      if (this.column !== null) link.sel.cycle = this.column;
+    }
+    if (this.cursors.length) link.cursors = this.cursors.map((k) => ({ ...k }));
+    if (this.focusType !== info.focus) link.focus = info.types[this.focusType].name;
+    if (this.hiddenTypes.size) link.hide = [...this.hiddenTypes].sort((a, b) => a - b).map((t) => info.types[t].name);
+    if (this.linkKinds.size !== DEFAULT_LINKS.length || DEFAULT_LINKS.some((k) => !this.linkKinds.has(k))) {
+      link.links = LINK_KINDS.filter((k) => this.linkKinds.has(k));
+    }
+    if (this.allLinks) link.allLinks = true;
+    if (this.hideAborted) link.hideAborted = true;
+    return link;
   }
 }
 
