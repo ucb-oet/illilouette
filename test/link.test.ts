@@ -106,6 +106,20 @@ describe('Setting a view from a link', () => {
     expect(topRow(c)).toBe(await rowOf(c, 100, INSTRUCTION));
   });
 
+  it('puts an object alive at the first of its cycles just under the top when it names none, and reads back so', async () => {
+    const c = await stairs();
+    await c.applyView({ cycles: [200, 210] });
+    const r = await c.rowAsync(c.rowAtPlace(Math.round(c.y0 / c.rowH) + 1));
+    expect(r.start <= 200 && (r.end === null || r.end > 200)).toBe(true);
+    // Written back, the view reads back the same; scrolled up to the first row, the link names it.
+    for (const scroll of [0, -c.y0]) {
+      c.scrollRows(scroll);
+      const d = await stairs();
+      await d.applyView(await c.viewOf());
+      expect(topRow(d)).toBe(topRow(c));
+    }
+  });
+
   it('brings a selection alone into view as f does', async () => {
     const c = await stairs();
     await c.applyView({ sel: { object: { type: 'instruction', id: 200 } } });

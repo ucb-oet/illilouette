@@ -873,7 +873,8 @@ export class Controller {
       this.cellW = this.cellLevel = this.opening.cellW;
       this.x0 = this.opening.x0;
     }
-    const topPlace = top === null ? 0 : this.placeAtOrAfter(top);
+    const topPlace = top === null ? await this.linkTop(link.cycles) : this.placeAtOrAfter(top);
+    if (apply !== this.applies) return null;
     this.y0 = topPlace * this.rowH;
 
     const cycle = link.sel?.cycle;
@@ -896,6 +897,12 @@ export class Controller {
     this.frame = link.cycles || link.rows ? { cycles: link.cycles, rows: link.rows, top: topPlace } : null;
     this.settle();
     return [...new Set(problems)];
+  }
+
+  /** The place in the top row of a link that names no top: with cycles, the row above an object alive at the first of
+   *  them, near the first such, as the timeline bar moves rows; without, the first row. */
+  private async linkTop(cycles: [number, number] | undefined): Promise<number> {
+    return cycles && this.shownCount ? Math.max(0, this.placeAtOrAfter(await this.source.rowAt(cycles[0])) - 1) : 0;
   }
 
   /** Zooms time so that at least the cycles first through last show, centered on them. Above WHOLE_CELLS, cells are
@@ -921,7 +928,8 @@ export class Controller {
     return [first, first + n - 1];
   }
 
-  /** The view as a link, leaving out what is as the file opens: what applyView reads back to this view. */
+  /** The view as a link, leaving out what is as the file opens, and the top row where its cycles put it: what
+   *  applyView reads back to this view. */
   async viewOf(): Promise<ViewLink> {
     const info = this.source.info;
     const ref = async (i: number): Promise<ObjectRef> => {
@@ -932,8 +940,10 @@ export class Controller {
     const cycles = this.cyclesFramed(this.x0, this.cellW);
     const opening = this.opening && this.cyclesFramed(this.opening.x0, this.opening.cellW);
     if (!opening || cycles[0] !== opening[0] || cycles[1] !== opening[1]) link.cycles = cycles;
-    const top = Math.min(Math.round(this.y0 / this.rowH), this.shownCount - 1);
-    if (top > 0) link.top = await ref(this.rowAtPlace(top));
+    if (this.shownCount) {
+      const top = Math.max(0, Math.min(Math.round(this.y0 / this.rowH), this.shownCount - 1));
+      if (top !== (await this.linkTop(link.cycles))) link.top = await ref(this.rowAtPlace(top));
+    }
     if (this.rowH !== this.opening?.rowH) link.rows = Math.max(1, Math.floor(this.plotH / this.rowH));
     if (this.selected !== null || this.column !== null) {
       link.sel = {};

@@ -78,7 +78,7 @@ https://ucb-oet.github.io/illilouette/#file=example/rocket-saturn-vec-strlen.wat
 |---|---|---|
 | `file` | `example/rocket-saturn-vec-strlen.waterfall.gz` | The file's URL, relative to the page or absolute. A file on another site must allow it, by CORS, as GitHub Pages does |
 | `cycles` | `600-640` | The cycles in view, at least |
-| `top` | `instruction#41` | The object in the top row |
+| `top` | `instruction#41` | The object in the top row; left out, with `cycles`, the row above an object alive at the first of them, as the timeline bar moves rows |
 | `rows` | `30` | How many rows are in view, at least |
 | `sel` | `instruction#42@629`, `@629` | The selected object and cycle, or either |
 | `cur` | `608:squash:1,614` | Cursors, each `edge[:name[:group]]`, a group from 0 to 5 |

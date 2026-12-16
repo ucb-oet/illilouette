@@ -16,7 +16,8 @@ export interface ViewLink {
   file?: string;
   /** The first and last cycles that show, at least. */
   cycles?: [number, number];
-  /** The object in the top row. */
+  /** The object in the top row; left out, with cycles, the row above an object alive at the first of them, else the
+   *  first row. */
   top?: ObjectRef;
   /** How many rows show, at least. */
   rows?: number;
